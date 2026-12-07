@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ご依頼への回答</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<style>
+/* 司会手配管理：司会者の回答ページ。自動一覧打診の回答ページ（deliart-form.github.io）と同じ見た目・同じ動きにそろえる */
+:root{
+  --bg:#F2F2F7; --surface:#FFFFFF; --ink:#1C1C1E; --ink2:#63636A; --ink3:#9A9AA1; --line:rgba(60,60,67,.14); --fill:rgba(118,118,128,.12);
+  --blue:#007AFF; --priBg:#0071E3; --blueT:#005BBF; --blueBg:rgba(0,122,255,.10); --green:#048039; --greenT:#067A3A; --greenBg:rgba(6,160,70,.13);
+  --red:#C8001E; --redBg:rgba(200,0,30,.08); --warn:#E08600; --warnBg:rgba(255,149,0,.14); --r:16px;
+  --font:-apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", Meiryo, sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){ :root{
+  --bg:#000000; --surface:#1C1C1E; --ink:#F5F5F7; --ink2:#BABABF; --ink3:#6E6E73; --line:rgba(84,84,88,.6); --fill:rgba(118,118,128,.26);
+  --blue:#0A84FF; --priBg:#0071E3; --blueT:#5AA9FF; --blueBg:rgba(10,132,255,.2); --green:#048039; --greenT:#4AE08A; --greenBg:rgba(6,199,85,.2);
+  --red:#FF7A70; --redBg:rgba(255,122,112,.14); --warn:#FF9F0A; --warnBg:rgba(255,159,10,.2); color-scheme:dark;
+} }
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+html,body{margin:0; padding:0; -webkit-text-size-adjust:100%;}
+body{background:var(--bg); color:var(--ink); font-family:var(--font); font-size:15px; line-height:1.6; -webkit-font-smoothing:antialiased;}
+button{font:inherit; color:inherit; background:none; border:0; padding:0; margin:0; cursor:pointer;}
+button:focus-visible, textarea:focus-visible{outline:3px solid var(--blueBg); outline-offset:2px;}
+[hidden]{display:none!important;}
+.wrap{max-width:560px; margin:0 auto; padding:18px 16px 110px; display:flex; flex-direction:column; gap:12px;}
+h1{margin:0; font-size:20px; line-height:1.35; font-weight:700;}
+.sub{margin:2px 0 0; font-size:13px; color:var(--ink2);}
+.hint{margin:0; padding:0 4px; font-size:13px; color:var(--ink2);}
+.grp{background:var(--surface); border-radius:var(--r); overflow:hidden;}
+.dy{display:flex; flex-direction:column; gap:6px;}
+.dyh{display:flex; align-items:baseline; gap:8px; padding:0 4px; min-height:30px;}
+.dyh h2{margin:0; font-size:15px; font-weight:600; font-variant-numeric:tabular-nums;}
+.dyh .dn{font-size:12.5px; color:var(--ink2);}
+/* 案件の内容：左に項目名、右に内容 */
+.kv{display:grid; grid-template-columns:5.6em 1fr; column-gap:12px; padding:10px 14px; font-size:14.5px; line-height:1.55;}
+.kv + .kv{border-top:1px solid var(--line);}
+.kv .k{color:var(--ink2); font-size:13px; padding-top:1px;}
+.kv .v{min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums;}
+.kv .v b{font-weight:600;} .kv .v small{display:block; font-size:13px; color:var(--ink2);}
+.kv .v .tag{display:inline-block; margin-left:6px; padding:0 7px; border-radius:6px; background:var(--fill); color:var(--ink2); font-size:12px; font-weight:600; vertical-align:1px;}
+/* 出演の可否：2つの行から選ぶ */
+.fl{display:block; font-size:13px; color:var(--ink2); padding:0 4px 4px;}
+.opt{display:flex; align-items:center; gap:12px; width:100%; min-height:54px; padding:8px 14px; text-align:left; font-size:16px; font-weight:600;}
+.opt + .opt{border-top:1px solid var(--line);}
+.opt .rd{flex:none; width:24px; height:24px; border-radius:50%; box-shadow:inset 0 0 0 1.5px var(--ink3); display:flex; align-items:center; justify-content:center; color:#fff;}
+.opt .rd svg{opacity:0;}
+.opt[aria-checked="true"].y{background:var(--greenBg); color:var(--greenT);} .opt[aria-checked="true"].y .rd{background:var(--green); box-shadow:none;}
+.opt[aria-checked="true"].n{background:var(--redBg); color:var(--red);} .opt[aria-checked="true"].n .rd{background:var(--red); box-shadow:none;}
+.opt[aria-checked="true"] .rd svg{opacity:1;}
+.choice.todo{box-shadow:0 0 0 2px var(--warn);}
+/* 打ち合わせの候補：自動一覧打診の案件と同じ「可・不可」 */
+.cs{display:flex; align-items:center; gap:10px; padding:10px 12px 10px 14px;}
+.cs + .cs{border-top:1px solid var(--line);}
+.cs.todo{background:var(--warnBg); box-shadow:inset 3px 0 0 var(--warn);}
+.ci{flex:1; min-width:0;}
+.ct{font-size:14.5px; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;}
+.cm2{font-size:12.5px; color:var(--ink2);}
+.yn{flex:none; display:inline-flex; gap:2px; padding:2px; border-radius:10px; background:var(--fill);}
+.yn button{min-width:46px; min-height:44px; padding:0 6px; border-radius:8px; font-size:13.5px; font-weight:600; color:var(--ink2); white-space:nowrap;}
+.yn button[aria-pressed="true"].y{background:var(--green); color:#fff;}
+.yn button[aria-pressed="true"].n{background:var(--surface); color:var(--red); box-shadow:0 1px 3px rgba(0,0,0,.14);}
+textarea{display:block; width:100%; min-height:76px; padding:11px 14px; border:0; border-radius:var(--r); background:var(--surface); color:var(--ink); font:inherit; font-size:16px; line-height:1.5; resize:none;}
+textarea::placeholder{color:var(--ink3);}
+.foot{position:fixed; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom);}
+.foot .in{max-width:560px; margin:0 auto; display:flex; align-items:center; gap:12px; padding:10px 16px 14px;}
+.foot .c{flex:1; min-width:0; font-size:13.5px; line-height:1.45; color:var(--ink2);} .foot .c .wn{color:var(--red); font-weight:600;} .foot .c b{color:var(--ink); font-weight:600;}
+.pri{min-height:46px; padding:0 22px; border-radius:23px; background:var(--priBg); color:#fff; font-size:16px; font-weight:600; white-space:nowrap;}
+.pri[disabled], .sec2[disabled]{opacity:.45; cursor:default;}
+.sec2{min-height:46px; padding:0 18px; border-radius:23px; background:var(--fill); color:var(--ink); font-size:15.5px; font-weight:600; white-space:nowrap;}
+.foot.two .sec2{flex:1;} .foot.two .pri{flex:1.6;}
+/* 確認・送信した回答 */
+.rv .rvl{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; font-size:15px;} .rv .rvl + .rvl{border-top:1px solid var(--line);}
+.rv .rvl b{font-size:17px; font-weight:600; font-variant-numeric:tabular-nums;} .yk{color:var(--greenT); font-weight:600;} .nk{color:var(--red); font-weight:600;}
+.rvc{padding:10px 14px; font-size:14.5px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere;} .rvc + .rvc{border-top:1px solid var(--line);}
+.rvc small{display:block; font-size:13px; color:var(--ink2);}
+.rvm{padding:11px 14px; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere;}
+.pol{margin:4px 2px 0; font-size:13px; line-height:1.6; color:var(--ink2);}
+.pol b{display:block; color:var(--ink); font-weight:600;}
+.org{margin:8px 0 0; text-align:center; font-size:12.5px; color:var(--ink3);}
+.err{padding:10px 14px; border-radius:12px; background:var(--warnBg); font-size:13.5px;}
+.center{min-height:70vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; padding:24px 22px; text-align:center;}
+.center h1{font-size:20px;} .center p{margin:0; color:var(--ink2); font-size:14px; max-width:26em;}
+.ck{width:56px; height:56px; border-radius:50%; background:var(--greenBg); color:var(--greenT); display:flex; align-items:center; justify-content:center;}
+.spin{width:26px; height:26px; border-radius:50%; border:3px solid var(--line); border-top-color:var(--blue); animation:sp .8s linear infinite;} @keyframes sp{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){ .spin{animation-duration:2.4s;} }
+.link{min-height:40px; padding:0 6px; color:var(--blueT); font-size:14px; font-weight:600;}
+/* 日本語の改行：文節で折り返す */
+body{word-break:auto-phrase; line-break:strict;}
+p, .sub, .hint{text-wrap:pretty;}
+</style>
+</head>
+<body>
+<div id="app" role="main"></div>
+<script>
+/* ↓ 司会手配管理（Apps Script）のウェブアプリの URL。デプロイを作り直して URL が変わったときは、この1行を書き換える */
+var API='https://script.google.com/macros/s/AKfycbyiACh4gsJmPKVPcUcoQzSHxm6DJ7JIDmunf00mj4zVeuMu5NyEVpvp_UM4GOBVnEe3tg/exec';
+</script>
+<script>
+(function(){
+  var app=document.getElementById('app');
+  var $=function(id){ return document.getElementById(id); };
+  var esc=function(v){ return String(v==null?'':v).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+  var CHECK='<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var T={ y:'可', n:'不可', yes:'お受けできます', no:'今回は難しいです', note:'連絡事項（任意）', notePh:'お伝えしたいことがあれば、ご記入ください',
+    send:'回答を送信', back:'戻る', sendThis:'この内容で送信', sending:'送信中…', rvTitle:'回答内容の確認', lockTitle:'送信した回答', fix:'送信した回答を見る', doneTitle:'回答を送信しました',
+    final:'回答は、送信すると変更できません。', policy:'変更がある場合は、LINEでご連絡ください。', needChange:'ご回答後の変更について',
+    busy:'混み合っています。このままお待ちください。', fail:'送信できませんでした。選択した内容は残っています。少し時間をおいて、もう一度「この内容で送信」を押してください。',
+    changed:'依頼の内容が更新されました。「最新の内容を表示」を押して、もう一度ご回答ください。', reload:'最新の内容を表示', loading:'読み込み中…',
+    already:'すでに回答済みのため、この回答は送信されませんでした。先に受け付けた回答を表示しています。',
+    goneTitle:'この依頼は受付を終了しました', goneP:'ご不明な点は、LINEでご連絡ください。', noneTitle:'このページは開けません', noneP:'LINE に届いたリンクから開いてください。',
+    errTitle:'ただいまページを表示できません', errP:'少し時間をおいて、もう一度リンクを開いてください。', loadFail:'読み込めませんでした', loadFailP:'通信の状態を確認して、もう一度お試しください。', again:'もう一度読み込む' };
+  var WJA=['日','月','火','水','木','金','土'];
+  function dayLabel(d){ var m=String(d||'').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/); if(!m) return String(d||''); var w=new Date(+m[1], +m[2]-1, +m[3]).getDay(); return (+m[2])+'月'+(+m[3])+'日（'+WJA[w]+'）'; }
+  function yearOf(d){ var m=String(d||'').match(/^(\d{4})\//); return m ? m[1]+'年' : ''; }
+  function stamp(s){ var m=String(s||'').match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})\s+(\d{1,2}:\d{2})/); return m ? (+m[2])+'/'+(+m[3])+' '+m[4] : String(s||''); }
+  function center(icon, title, p, more){ app.innerHTML='<div class="center">'+(icon||'')+'<h1>'+esc(title)+'</h1>'+(p ? '<p>'+esc(p)+'</p>' : '')+(more||'')+'</div>'; }
+
+  /* ---- 司会手配管理へ問い合わせる（Cookie は付けない。Google にログインしているかどうかに関係なく開ける） ---- */
+  var q=String(location.search||''), mo=q.match(/[?&]o=([A-Za-z0-9\-]{6,40})(?:&|$)/), mk=q.match(/[?&]k=([0-9a-f]{20})(?:&|$)/);
+  var ID=mo ? mo[1] : '', KEY=mk ? mk[1] : '';
+  function apiGet(name, extra, ok, ng, ms){
+    var u=API+'?api='+name+'&o='+encodeURIComponent(ID)+'&k='+encodeURIComponent(KEY)+'&t='+Date.now();
+    Object.keys(extra||{}).forEach(function(k){ u+='&'+k+'='+encodeURIComponent(extra[k]); });
+    var ctl=null, tm=null; try{ ctl=new AbortController(); tm=setTimeout(function(){ try{ ctl.abort(); }catch(e){} }, ms||25000); }catch(e){}
+    try{
+      fetch(u, {method:'GET', credentials:'omit', cache:'no-store', redirect:'follow', signal: ctl ? ctl.signal : undefined})
+        .then(function(r){ if(!r.ok) throw new Error('http'); return r.json(); })
+        .then(function(j){ clearTimeout(tm); ok(j); }, function(){ clearTimeout(tm); ng(); });
+    }catch(e){ clearTimeout(tm); ng(); }
+  }
+  /* 通信の失敗・混雑のときは、間をあけて3回まで送り直す（選んだ内容は消さない） */
+  function call(name, extra, cb, onWait, ms){
+    var tries=0, wait=[1500, 3500, 7000];
+    (function go(){
+      var done=false, again=function(r){ if(tries<wait.length){ if(onWait) onWait(tries); setTimeout(go, wait[tries++]+Math.random()*900); } else cb(r, tries); };
+      apiGet(name, extra, function(r){ if(done) return; done=true; if(r && (r.busy || r.error)) again(null); else cb(r||{}, tries); }, function(){ if(done) return; done=true; again(null); }, ms);
+    })();
+  }
+
+  var D=null, S=null, LS='';
+  function main(){
+    if(!D || D.view==='none'){ center('', T.noneTitle, T.noneP); return; }
+    if(D.view==='gone'){ center('', T.goneTitle, T.goneP); return; }
+    if((D.view!=='form' && D.view!=='done') || !D.c){ center('', T.errTitle, T.errP); return; }
+    var MTG=D.kind==='打合せ打診';
+    S={ ok:null, ans:{}, note:'', view:(D.view==='done' ? 'locked' : 'form'), warn:false, busy:false, err:'', stale:false, at:D.at||'' };
+    if(D.view==='done') takeServer(D);
+    LS='mc:'+ID;
+    try{ var dr=D.view==='done' ? null : JSON.parse(localStorage.getItem(LS)||'null'); if(dr && dr.h===D.h){ if(dr.ok===true || dr.ok===false) S.ok=dr.ok; if(dr.ans) D.options.forEach(function(x, i){ if(dr.ans[i]==='y' || dr.ans[i]==='n') S.ans[i]=dr.ans[i]; }); if(typeof dr.note==='string') S.note=dr.note.slice(0,300); } }catch(e){}
+    draw();
+    if(D.view==='form' && !D.opened) apiGet('open', {}, function(){}, function(){});
+  }
+  function takeServer(r){
+    var a=r.ans||{}; S.note=String(a.note||''); S.at=r.at||S.at;
+    if(D.kind==='打合せ打診'){ S.ans={}; S.known=!!a.picks; (D.options||[]).forEach(function(x, i){ S.ans[i]=a.picks && a.picks.indexOf(x)>=0 ? 'y' : 'n'; }); }
+    else { S.ok=!!a.ok; S.late=!!a.late; S.known=true; }
+  }
+  function keep(){ try{ localStorage.setItem(LS, JSON.stringify({ok:S.ok, ans:S.ans, note:S.note, h:D.h, t:Date.now()})); }catch(e){} }
+  function counts(){ var y=0, n=0; (D.options||[]).forEach(function(x, i){ if(S.ans[i]==='y') y++; else if(S.ans[i]==='n') n++; }); return {y:y, n:n, all:y+n}; }
+  function todo(){ if(D.kind==='打合せ打診') return (D.options||[]).map(function(x, i){ return i; }).filter(function(i){ return !S.ans[i]; }); return S.ok===null ? [0] : []; }
+
+  /* 案件の内容 */
+  function caseHtml(full){
+    var c=D.c, rows=[], room=c.room ? '<small>'+esc(c.room)+'</small>' : '';
+    rows.push(['会場', '<b>'+esc(c.venue)+'</b>'+room]);
+    if(full){
+      var t=[c.cer, c.rec].filter(Boolean); if(t.length) rows.push(['内容', t.map(esc).join('<br>')]);
+      if(c.inT) rows.push(['入り', esc(c.inT)+(c.endT ? '<small>終了予定 '+esc(c.endT)+'</small>' : '')]);
+    }
+    if(c.names) rows.push(['ご両家', esc(c.names)+' ご両家']);
+    if(full){
+      if(c.planner) rows.push(['担当', esc(c.planner)+' プランナー']);
+      if(c.mtg) rows.push(['お打ち合わせ', esc(c.mtg)+'<span class="tag">決定済み</span>']);
+      else if(c.mtgOpts && c.mtgOpts.length) rows.push(['お打ち合わせ', '<small style="margin-bottom:2px">会場からの候補</small>'+c.mtgOpts.map(esc).join('<br>')]);
+      if(c.cond) rows.push(['備考', esc(c.cond)]);
+    }
+    return '<section class="dy"><div class="dyh"><h2>'+esc(dayLabel(c.d))+'</h2><span class="dn">'+esc(yearOf(c.d))+'</span></div><div class="grp">'+rows.map(function(r){ return '<div class="kv"><span class="k">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>'; }).join('')+'</div></section>';
+  }
+  function optHtml(v){ var on=S.ok===(v==='y'); return '<button type="button" class="opt '+v+'" role="radio" aria-checked="'+on+'" data-ok="'+v+'"><span class="rd">'+CHECK+'</span>'+(v==='y' ? T.yes : T.no)+'</button>'; }
+  function candHtml(x, i){ var a=S.ans[i]||'';
+    return '<div class="cs'+(S.warn && !a ? ' todo' : '')+'" id="o'+i+'"><div class="ci"><div class="ct">'+esc(x)+'</div><div class="cm2">候補'+(i+1)+'</div></div>'
+      + '<div class="yn" role="group" aria-label="候補'+(i+1)+' '+esc(x)+'"><button type="button" class="y" data-i="'+i+'" data-v="y" aria-pressed="'+(a==='y')+'">'+T.y+'</button><button type="button" class="n" data-i="'+i+'" data-v="n" aria-pressed="'+(a==='n')+'">'+T.n+'</button></div></div>'; }
+  function footHtml(){
+    var tx;
+    if(D.kind==='打合せ打診'){ var k=counts(), left=D.options.length-k.all; tx=S.warn && left ? '<b class="wn">未選択の候補が '+left+'件あります</b>' : left ? D.options.length+'件中 '+k.all+'件を選択' : '可 '+k.y+'件・不可 '+k.n+'件'; }
+    else tx=S.warn && S.ok===null ? '<b class="wn">ご回答を選んでください</b>' : S.ok===null ? 'まだ選んでいません' : '<b>「'+(S.ok ? T.yes : T.no)+'」</b>で回答します';
+    return '<div class="in"><div class="c" id="cnt" role="status">'+tx+'</div><button type="button" class="pri" id="send">'+T.send+'</button></div>'; }
+  function head(title){ return '<div><h1>'+esc(title)+'</h1><p class="sub">'+esc(D.mc)+'様</p></div>'; }
+  function draw(){
+    var MTG=D.kind==='打合せ打診', h='';
+    if(S.view==='done'){
+      var k=counts(), p=MTG ? (k.y ? '対応できる候補 '+k.y+'件で受け付けました。' : '「どの候補も難しい」で受け付けました。') : S.late ? 'ご回答ありがとうございます。本件は別の方で確定済みでした。' : '「'+(S.ok ? T.yes : T.no)+'」で受け付けました。';
+      center('<div class="ck"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>', T.doneTitle, p, '<p>このページは閉じてかまいません。</p><button type="button" class="link" id="fix">'+T.fix+'</button>');
+      $('fix').onclick=function(){ S.view='locked'; S.err=''; draw(); window.scrollTo(0, 0); };
+      return;
+    }
+    if(S.view==='review' || S.view==='locked'){ var LK=S.view==='locked';
+      h='<div class="wrap"><div><h1>'+(LK ? T.lockTitle : T.rvTitle)+'</h1>'+(LK && S.at ? '<p class="sub">'+esc(stamp(S.at))+' に回答を受け付けました。回答は変更できません。</p>' : '')+'</div>'
+        + (S.err ? '<div class="err" role="alert">'+esc(S.err)+'</div>' : '')+(S.stale && !LK ? '<div><button type="button" class="pri" id="relo">'+T.reload+'</button></div>' : '');
+      if(MTG){
+        var k2=counts(), list=function(v){ return D.options.map(function(x, i){ return S.ans[i]===v ? '<div class="rvc">'+esc(x)+'<small>候補'+(i+1)+'</small></div>' : ''; }).join(''); };
+        if(LK && !S.known) h+='<div class="grp rvm">回答を受け付けています。</div>';
+        else {
+          h+='<div class="grp rv"><div class="rvl"><span class="yk">'+T.y+'</span><b>'+k2.y+'件</b></div><div class="rvl"><span class="nk">'+T.n+'</span><b>'+k2.n+'件</b></div></div>';
+          if(k2.y) h+='<div><div class="fl">対応できる候補（'+k2.y+'件）</div><div class="grp">'+list('y')+'</div></div>';
+          if(k2.n) h+='<div><div class="fl">難しい候補（'+k2.n+'件）</div><div class="grp">'+list('n')+'</div></div>';
+        }
+        h+='<div><div class="fl">案件</div><div class="grp"><div class="rvc">'+esc(dayLabel(D.c.d))+'　'+esc(D.c.venue)+(D.c.names ? '<small>'+esc(D.c.names)+' ご両家</small>' : '')+'</div></div></div>';
+      } else {
+        h+='<div class="grp rv"><div class="rvl"><span>ご回答</span><span class="'+(S.ok ? 'yk' : 'nk')+'">'+(S.ok ? T.yes : T.no)+'</span></div></div>';
+        if(S.late) h+='<p class="hint">本件は別の方で確定済みでした。</p>';
+        h+=caseHtml(false);
+      }
+      h+=(S.note.trim() ? '<div><div class="fl">'+T.note.replace('（任意）','')+'</div><div class="grp rvm">'+esc(S.note.trim())+'</div></div>' : '')
+        + '<div class="pol"><b>'+esc(LK ? T.needChange : T.final)+'</b>'+esc(T.policy)+'</div><p class="org">'+esc(D.sign||'')+'</p></div>'
+        + (LK ? '' : '<div class="foot two"><div class="in"><button type="button" class="sec2" id="rvBack"'+(S.busy ? ' disabled' : '')+'>'+T.back+'</button><button type="button" class="pri" id="rvSend"'+((S.busy || S.stale) ? ' disabled' : '')+'>'+(S.busy ? T.sending : T.sendThis)+'</button></div></div>');
+      app.innerHTML=h;
+      if(LK) return;
+      $('rvBack').onclick=function(){ if(S.busy) return; S.view='form'; S.err=''; draw(); };
+      $('rvSend').onclick=submit;
+      if($('relo')) $('relo').onclick=function(){ var b=this; b.disabled=true; b.textContent=T.loading;
+        call('data', {}, function(r){ if(r && r.view){ D=r; main(); window.scrollTo(0, 0); } else { b.disabled=false; b.textContent=T.reload; } }); };
+      return;
+    }
+    /* 回答を選ぶ画面 */
+    if(MTG){
+      h='<div class="wrap">'+head('お打ち合わせの日程')
+        + '<p class="hint">会場から、お打ち合わせの候補日をいただきました。候補ごとに、対応できるかを選んでください。'+T.final+'</p>'
+        + caseHtml(false)
+        + '<div><div class="fl">候補（'+D.options.length+'件）</div><div class="grp" id="cands">'+D.options.map(candHtml).join('')+'</div></div>';
+    } else {
+      h='<div class="wrap">'+head('ご出演のご依頼')
+        + '<p class="hint">内容をご確認のうえ、お受けいただけるかを選び、「回答を送信」を押してください。'+T.final+'</p>'
+        + caseHtml(true)
+        + '<div><div class="fl">ご回答</div><div class="grp choice'+(S.warn && S.ok===null ? ' todo' : '')+'" id="choice" role="radiogroup" aria-label="ご回答">'+optHtml('y')+optHtml('n')+'</div></div>';
+    }
+    var ph=T.notePh, md=MTG && String(D.options[0]||'').match(/^(\d{1,2}\/\d{1,2})/); if(md) ph='例）'+md[1]+' は 14:00 以降であれば対応できます';
+    h+='<div><label class="fl" for="cm">'+T.note+'</label><textarea id="cm" maxlength="300" placeholder="'+esc(ph)+'">'+esc(S.note)+'</textarea></div><p class="org">'+esc(D.sign||'')+'</p></div>'
+      + '<div class="foot" id="foot">'+footHtml()+'</div>';
+    app.innerHTML=h;
+    $('cm').oninput=function(){ S.note=this.value; keep(); };
+    if(MTG) $('cands').onclick=function(e){ var t=e.target.closest ? e.target.closest('button') : null; if(!t) return; var i=+t.getAttribute('data-i'); S.ans[i]=t.getAttribute('data-v'); keep(); $('o'+i).outerHTML=candHtml(D.options[i], i); foot(); };
+    else $('choice').onclick=function(e){ var t=e.target.closest ? e.target.closest('button') : null; if(!t) return; S.ok=t.getAttribute('data-ok')==='y'; keep(); this.classList.remove('todo'); this.innerHTML=optHtml('y')+optHtml('n'); foot(); };
+    bindFoot();
+  }
+  function foot(){ if(!todo().length) S.warn=false; $('foot').innerHTML=footHtml(); bindFoot(); }
+  function bindFoot(){ $('send').onclick=function(){
+    var td=todo();
+    if(!td.length){ S.view='review'; S.err=''; draw(); window.scrollTo(0, 0); return; }
+    // 未選択が残っている：送らずに、その場所まで移動して知らせる
+    S.warn=true; draw();
+    var el=D.kind==='打合せ打診' ? $('o'+td[0]) : $('choice'); if(el){ var y=el.getBoundingClientRect().top+window.pageYOffset-90; try{ window.scrollTo({top:Math.max(0, y), behavior:'smooth'}); }catch(e){ window.scrollTo(0, Math.max(0, y)); } }
+  }; }
+  function submit(){
+    if(S.busy) return; S.busy=true; S.err=''; draw();
+    var ex={h:D.h||'', n:S.note.trim().slice(0,300)};
+    if(D.kind==='打合せ打診') ex.p=D.options.map(function(x, i){ return S.ans[i]==='y' ? i : -1; }).filter(function(i){ return i>=0; }).join(','); else ex.a=S.ok ? 'y' : 'n';
+    call('submit', ex, function(r, tries){
+      S.busy=false;
+      if(r && r.ok){ S.at=r.at||''; S.late=!!r.late; try{ localStorage.removeItem(LS); }catch(e){} S.view='done'; draw(); window.scrollTo(0, 0); return; }
+      if(r && r.gone){ center('', T.goneTitle, T.goneP); return; }
+      if(r && r.locked){ takeServer(r); try{ localStorage.removeItem(LS); }catch(e){} S.view=tries ? 'done' : 'locked'; S.err=tries ? '' : T.already; draw(); window.scrollTo(0, 0); return; }   // 送り直したときに、先の1回が届いていた場合は「送信しました」
+      S.stale=!!(r && r.changed);
+      S.err=(r && r.changed) ? T.changed : T.fail; draw();
+    }, function(){ if(S.busy && !$('busyNote')){ var w=app.querySelector('.wrap'); if(w){ var n=document.createElement('div'); n.className='err'; n.id='busyNote'; n.setAttribute('role', 'status'); n.textContent=T.busy; w.appendChild(n); } } }, 100000);
+  }
+
+  /* ---- 開いたとき ---- */
+  if(!ID || !KEY){ D={view:'none'}; main(); return; }
+  var tries=0, wait=[1200, 3000, 6000];
+  function load(){
+    app.innerHTML='<div class="center"><div class="spin" aria-hidden="true"></div><p>'+T.loading+'</p></div>';
+    (function go(){
+      apiGet('data', {}, function(r){ if(r && r.view){ D=r; main(); } else fail(); }, fail);
+      function fail(){ if(tries<wait.length){ setTimeout(go, wait[tries++]); return; }
+        center('', T.loadFail, T.loadFailP, '<button type="button" class="pri" id="again">'+T.again+'</button>');
+        $('again').onclick=function(){ tries=0; load(); }; }
+    })();
+  }
+  load();
+})();
+</script>
+</body>
+</html>
