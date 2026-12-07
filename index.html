@@ -171,7 +171,7 @@ var API='https://script.google.com/macros/s/AKfycbyiACh4gsJmPKVPcUcoQzSHxm6DJ7JI
       var t=[c.cer, c.rec].filter(Boolean); if(t.length) rows.push(['内容', t.map(esc).join('<br>')]);
       if(c.inT) rows.push(['入り', esc(c.inT)+(c.endT ? '<small>終了予定 '+esc(c.endT)+'</small>' : '')]);
     }
-    if(c.names) rows.push(['ご両家', esc(c.names)+' ご両家']);
+    if(c.names) rows.push(c.couple===false ? ['案件名', esc(c.names)] : ['ご両家', esc(c.names)+' ご両家']);   // 試食会など、名前の欄に案件名が入っているものは「ご両家」を付けない
     if(full){
       if(c.planner) rows.push(['担当', esc(c.planner)+' プランナー']);
       if(c.mtg) rows.push(['お打ち合わせ', esc(c.mtg)+'<span class="tag">決定済み</span>']);
@@ -209,7 +209,7 @@ var API='https://script.google.com/macros/s/AKfycbyiACh4gsJmPKVPcUcoQzSHxm6DJ7JI
           if(k2.y) h+='<div><div class="fl">対応できる候補（'+k2.y+'件）</div><div class="grp">'+list('y')+'</div></div>';
           if(k2.n) h+='<div><div class="fl">難しい候補（'+k2.n+'件）</div><div class="grp">'+list('n')+'</div></div>';
         }
-        h+='<div><div class="fl">案件</div><div class="grp"><div class="rvc">'+esc(dayLabel(D.c.d))+'　'+esc(D.c.venue)+(D.c.names ? '<small>'+esc(D.c.names)+' ご両家</small>' : '')+'</div></div></div>';
+        h+='<div><div class="fl">案件</div><div class="grp"><div class="rvc">'+esc(dayLabel(D.c.d))+'　'+esc(D.c.venue)+(D.c.names ? '<small>'+esc(D.c.names)+(D.c.couple===false ? '' : ' ご両家')+'</small>' : '')+'</div></div></div>';
       } else {
         h+='<div class="grp rv"><div class="rvl"><span>ご回答</span><span class="'+(S.ok ? 'yk' : 'nk')+'">'+(S.ok ? T.yes : T.no)+'</span></div></div>';
         if(S.late) h+='<p class="hint">本件は別の方で確定済みでした。</p>';
