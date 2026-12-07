@@ -1,0 +1,133 @@
+/* 司会手配管理：Phorbs の資料を取り込むボタン（Chrome のブックマークから読み込まれる）
+ *  ・Phorbs にログインした人の Chrome の中で動く。Phorbs のログインの仕組みには触れない
+ *  ・3会場の受注から、司会手配管理の案件（施行日と両家の姓が一致）を探し、まだ取り込んでいない添付だけを司会手配管理へ送る
+ *  ・合言葉はブックマークの中（このファイルの URL の # の後ろ）にだけあり、このファイルには入れない */
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbyiACh4gsJmPKVPcUcoQzSHxm6DJ7JIDmunf00mj4zVeuMu5NyEVpvp_UM4GOBVnEe3tg/exec';
+  var me = document.currentScript || Array.prototype.slice.call(document.scripts).filter(function (s) { return /\/phorbs\.js/.test(s.src); }).pop();
+  var TOKEN = ((me && me.src || '').match(/#t=([A-Za-z0-9]+)/) || [])[1] || '';
+  if (window.__mcPhorbsRunning) return; window.__mcPhorbsRunning = true;
+
+  /* ---- 画面の右上に出す小さなパネル ---- */
+  var old = document.getElementById('mc-ph'); if (old) old.remove();
+  var box = document.createElement('div'); box.id = 'mc-ph';
+  box.setAttribute('style', 'position:fixed;top:16px;right:16px;z-index:2147483647;width:340px;max-width:calc(100vw - 32px);background:#fff;color:#1D1D1F;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.08);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",Meiryo,sans-serif;padding:16px 18px 14px;');
+  box.innerHTML = '<div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px;flex:1">司会の資料を取り込み</b><button id="mc-ph-x" style="border:0;background:rgba(118,118,128,.12);width:26px;height:26px;border-radius:13px;cursor:pointer;font-size:15px;line-height:26px;color:#63636A" aria-label="閉じる">×</button></div>'
+    + '<div id="mc-ph-st" style="margin-top:8px;color:#63636A">準備しています…</div>'
+    + '<div style="margin-top:10px;height:4px;border-radius:2px;background:rgba(118,118,128,.16);overflow:hidden"><div id="mc-ph-bar" style="height:100%;width:4%;background:#0071E3;border-radius:2px;transition:width .3s"></div></div>'
+    + '<div id="mc-ph-list" style="margin-top:10px;max-height:220px;overflow:auto;font-size:12.5px;color:#63636A"></div>';
+  document.body.appendChild(box);
+  var done = false;
+  document.getElementById('mc-ph-x').onclick = function () { box.remove(); window.__mcPhorbsRunning = false; };
+  function st(t) { document.getElementById('mc-ph-st').textContent = t; }
+  function bar(r) { document.getElementById('mc-ph-bar').style.width = Math.max(4, Math.min(100, Math.round(r * 100))) + '%'; }
+  function line(t, strong) { var d = document.createElement('div'); d.style.cssText = 'padding:3px 0;border-top:1px solid rgba(60,60,67,.1)' + (strong ? ';color:#1D1D1F' : ''); d.textContent = t; document.getElementById('mc-ph-list').appendChild(d); }
+  function finish(t, bad) { done = true; st(t); document.getElementById('mc-ph-st').style.color = bad ? '#C8001E' : '#067A3A'; document.getElementById('mc-ph-st').style.fontWeight = '600'; bar(1); document.getElementById('mc-ph-bar').style.background = bad ? '#C8001E' : '#048039'; window.__mcPhorbsRunning = false; }
+
+  var nfkc = function (s) { return String(s || '').normalize('NFKC').replace(/\s+/g, ''); };
+  var parse = function (html) { return new DOMParser().parseFromString(html, 'text/html'); };
+  var get = function (u) { return fetch(u, { credentials: 'include', cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('Phorbs ' + r.status); return r.text(); }); };
+  var loggedOut = function (doc) { return !!doc.querySelector('input[name="Pcomw010s[password]"]'); };
+  var ymd = function (s) { var m = String(s || '').match(/(20\d\d)[\/\-年.](\d{1,2})[\/\-月.](\d{1,2})/); return m ? m[1] + '/' + ('0' + m[2]).slice(-2) + '/' + ('0' + m[3]).slice(-2) : ''; };
+
+  /* 受注の検索画面の項目を、画面にある値のまま組み立て、施行日の範囲だけ入れる */
+  function searchBody(form, from, to, dash) {
+    var body = new URLSearchParams();
+    Array.prototype.forEach.call(form.elements, function (e) {
+      if (!e.name || e.disabled) return;
+      var t = (e.type || '').toLowerCase();
+      if ((t === 'checkbox' || t === 'radio') && !e.checked) return;
+      if (t === 'submit' || t === 'button' || t === 'reset' || t === 'file') return;
+      if (e.tagName === 'SELECT') { Array.prototype.forEach.call(e.options, function (o) { if (o.selected) body.append(e.name, o.value); }); return; }
+      body.append(e.name, e.value || '');
+    });
+    var fmt = function (d) { return dash ? d.replace(/\//g, '-') : d; };
+    body.set('enforcement_date_from', fmt(from)); body.set('enforcement_date_to', fmt(to));
+    var dep = form.querySelector('select[name="department"]');
+    if (dep && Array.prototype.some.call(dep.options, function (o) { return o.value === 'Bridal'; })) body.set('department', 'Bridal');
+    return body;
+  }
+  /* 一覧の表から受注を読む（列は見出しの文字で探す） */
+  function readRows(doc) {
+    var out = [];
+    Array.prototype.forEach.call(doc.querySelectorAll('table'), function (tb) {
+      var heads = Array.prototype.map.call(tb.querySelectorAll('tr:first-child th, thead th'), function (th) { return nfkc(th.textContent); });
+      var col = function (w) { for (var i = 0; i < heads.length; i++) if (heads[i].indexOf(w) >= 0) return i; return -1; };
+      var cDate = col('施行日'), cStore = col('店舗'), cName = col('案件名');
+      Array.prototype.forEach.call(tb.querySelectorAll('tr'), function (tr) {
+        var a = tr.querySelector('a[href*="pptrw040s/"]'); if (!a) return;
+        var id = (a.getAttribute('href').match(/pptrw040s\/(\d+)/) || [])[1]; if (!id) return;
+        var tds = tr.querySelectorAll('td'), cell = function (i) { return i >= 0 && tds[i] ? tds[i].textContent : ''; };
+        var txt = tr.textContent, dates = (txt.match(/20\d\d\/\d{1,2}\/\d{1,2}/g) || []);
+        out.push({ id: id, date: ymd(cell(cDate)) || ymd(dates[dates.length - 1]), store: nfkc(cell(cStore)), names: nfkc(cell(cName) || txt) });
+      });
+    });
+    return out;
+  }
+  function nextLink(doc) {
+    var a = Array.prototype.filter.call(doc.querySelectorAll('a'), function (x) { return /次へ|次のページ|›|»/.test(x.textContent) && x.getAttribute('href') && !/^#|javascript:/i.test(x.getAttribute('href')); })[0];
+    return a ? new URL(a.getAttribute('href'), location.href).href : '';
+  }
+  function toB64(blob) { return new Promise(function (ok, ng) { var r = new FileReader(); r.onload = function () { ok(String(r.result).replace(/^data:[^,]*,/, '')); }; r.onerror = ng; r.readAsDataURL(blob); }); }
+
+  async function run() {
+    if (!/phorbs\.com$/.test(location.hostname)) return finish('Phorbs の画面を開いてから押してください。', true);
+    if (!TOKEN) return finish('ボタンの中身が足りません。司会手配管理の設定から、ボタンを入れ直してください。', true);
+    st('司会手配管理から、取りに行く案件を受け取っています…');
+    var plan = await fetch(API + '?api=phplan&t=' + encodeURIComponent(TOKEN) + '&_=' + Date.now(), { credentials: 'omit', cache: 'no-store' }).then(function (r) { return r.json(); });
+    if (!plan.ok) return finish(plan.error || '司会手配管理につながりませんでした。', true);
+    if (!plan.targets.length) return finish('いま取りに行く案件はありません（3会場・前日〜90日先）。');
+    var seen = {}; plan.seen.forEach(function (k) { seen[k] = 1; });
+    var venues = new RegExp(plan.venues, 'i');
+    bar(.08); st('Phorbs の受注を探しています…');
+    var top = parse(await get('/phorbs/pptrw020s'));
+    if (loggedOut(top)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
+    var form = Array.prototype.filter.call(top.forms, function (f) { return /pptrw020s/.test(f.getAttribute('action') || '') || f.querySelector('[name="enforcement_date_from"]'); })[0];
+    if (!form) return finish('Phorbs の受注の検索画面が見つかりませんでした。', true);
+    var act = new URL(form.getAttribute('action') || '/phorbs/pptrw020s/search', location.href).href, orders = [];
+    for (var attempt = 0; attempt < 2 && !orders.length; attempt++) {
+      var res = parse(await fetch(act, { method: 'POST', credentials: 'include', body: searchBody(form, plan.from, plan.to, attempt === 1) }).then(function (r) { return r.text(); }));
+      if (loggedOut(res)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
+      var pg = 0;
+      for (;;) {
+        var rows = readRows(res); rows.forEach(function (o) { if (!orders.some(function (x) { return x.id === o.id; })) orders.push(o); });
+        var nx = nextLink(res); if (!nx || !rows.length || ++pg > 40) break;
+        st('Phorbs の受注を探しています…（' + orders.length + '件）'); res = parse(await get(nx));
+      }
+    }
+    var ours = orders.filter(function (o) { return venues.test(o.store) || !o.store; });
+    bar(.2);
+    var hits = [];
+    plan.targets.forEach(function (c) {
+      var o = ours.filter(function (x) { return x.date === c.date && c.sn.every(function (s) { return x.names.indexOf(s) >= 0; }); })[0];
+      if (o) hits.push({ c: c, o: o });
+    });
+    line('受注 ' + orders.length + '件（3会場 ' + ours.length + '件）・司会手配管理の案件と一致 ' + hits.length + '件');
+    if (!hits.length) return finish('一致する受注はありませんでした。');
+    var got = 0, dup = 0, fail = 0;
+    for (var i = 0; i < hits.length; i++) {
+      var h = hits[i]; bar(.2 + .8 * i / hits.length); st('資料を確かめています（' + (i + 1) + '／' + hits.length + '）…');
+      var det = parse(await get('/phorbs/pptrw040s/' + h.o.id));
+      var links = Array.prototype.filter.call(det.querySelectorAll('a[href*="showImage"]'), function (a) { return a.getAttribute('href'); });
+      var uniq = {};
+      for (var j = 0; j < links.length; j++) {
+        var a = links[j], href = new URL(a.getAttribute('href'), location.origin + '/phorbs/pptrw040s/').href;
+        var fid = (href.match(/[?&]id=(\d+)/) || [])[1] || String(j);
+        var name = (a.textContent || '').trim() || decodeURIComponent((href.match(/filename=([^&]+)/) || [])[1] || '資料');
+        var key = 'PH:' + h.o.id + ':' + fid + ':' + name;
+        if (uniq[key]) continue; uniq[key] = 1;
+        if (seen[key]) { dup++; continue; }
+        try {
+          var blob = await fetch(href, { credentials: 'include' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); });
+          var ext = (name.match(/\.([A-Za-z0-9]{2,5})$/) || [])[1] || ((blob.type.split('/')[1] || '').replace('jpeg', 'jpg').slice(0, 5));
+          var r = await fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ kind: 'phdoc', t: TOKEN, caseId: h.c.id, key: key, title: name.replace(/\.[A-Za-z0-9]{2,5}$/, ''), ext: ext, mime: blob.type || 'application/octet-stream', b64: await toB64(blob) }) }).then(function (x) { return x.json(); });
+          if (r.ok) { if (r.dup) dup++; else { got++; seen[key] = 1; line(h.c.date + '　' + name, true); } } else { fail++; line('送れませんでした：' + name + '（' + (r.error || '') + '）'); }
+        } catch (e) { fail++; line('送れませんでした：' + name); }
+      }
+    }
+    finish(got ? got + '件を取り込みました。15分以内に、司会者あての資料送付の下書きができます。' + (fail ? '（' + fail + '件は送れませんでした）' : '')
+      : fail ? fail + '件を送れませんでした。少しおいて、もう一度押してください。' : '新しい資料はありませんでした。', !got && !!fail);
+  }
+  run().catch(function (e) { finish('止まりました：' + (e && e.message || e) + '。もう一度押してください。', true); });
+})();
