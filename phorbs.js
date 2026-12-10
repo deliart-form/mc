@@ -196,10 +196,11 @@
     info = '受注 ' + orders.length + '件（3会場 ' + ours.length + '件）・司会手配管理の案件 ' + plan.targets.length + '件のうち一致 ' + hits.length + '件';
     line('受注 ' + orders.length + '件（3会場 ' + ours.length + '件）・司会手配管理の案件と一致 ' + hits.length + '件');
     if (!hits.length) return finish('一致する受注はありませんでした。');
-    var got = 0, dup = 0, fail = 0, att = 0;
+    var got = 0, dup = 0, fail = 0, att = 0, why = {}, firstDet = null, firstAtt = '', stage = '';
+    var note = function (k) { k = String(k).slice(0, 90); why[k] = (why[k] || 0) + 1; };
     for (var i = 0; i < hits.length; i++) {
       var h = hits[i]; bar(.2 + .8 * i / hits.length); st('資料を確かめています（' + (i + 1) + '／' + hits.length + '）…');
-      var det = parse(await get('/phorbs/pptrw040s/' + h.o.id));
+      var det = parse(await get('/phorbs/pptrw040s/' + h.o.id)); if (!firstDet) firstDet = det;
       var links = Array.prototype.filter.call(det.querySelectorAll('a[href*="showImage"]'), function (a) { return a.getAttribute('href'); });
       var uniq = {}; att += links.length;
       for (var j = 0; j < links.length; j++) {
@@ -210,14 +211,18 @@
         if (uniq[key]) continue; uniq[key] = 1;
         if (seen[key]) { dup++; continue; }
         try {
+          stage = '添付の取得';
           var blob = await W.fetch(href, { credentials: 'include' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); });
           var ext = (name.match(/\.([A-Za-z0-9]{2,5})$/) || [])[1] || ((blob.type.split('/')[1] || '').replace('jpeg', 'jpg').slice(0, 5));
+          if (!firstAtt) firstAtt = '添付の形：' + pathOf(href) + '・種類 ' + (blob.type || 'なし') + '・' + blob.size + 'バイト・拡張子 ' + (ext || 'なし');
+          stage = '司会手配管理への送信';
           var r = await fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ kind: 'phdoc', t: TOKEN, caseId: h.c.id, key: key, title: name.replace(/\.[A-Za-z0-9]{2,5}$/, ''), ext: ext, mime: blob.type || 'application/octet-stream', b64: await toB64(blob) }) }).then(function (x) { return x.json(); });
-          if (r.ok) { if (r.dup) dup++; else { got++; seen[key] = 1; line(h.c.date + '　' + name, true); } } else { fail++; line('送れませんでした：' + name + '（' + (r.error || '') + '）'); }
-        } catch (e) { fail++; line('送れませんでした：' + name); }
+          if (r.ok) { if (r.dup) dup++; else { got++; seen[key] = 1; line(h.c.date + '　' + name, true); } } else { fail++; note('司会手配管理の返事：' + (r.error || '理由なし')); line('送れませんでした：' + name + '（' + (r.error || '') + '）'); }
+        } catch (e) { fail++; note(stage + '：' + (e && e.message || e)); line('送れませんでした：' + name); }
       }
     }
     info += '・添付 ' + att + '件（取り込み済み ' + dup + '件）';
+    if (fail) { diag.push('送れなかった理由：' + Object.keys(why).map(function (k) { return k + ' ×' + why[k]; }).join('／')); if (firstAtt) diag.push(firstAtt); if (firstDet) shape('受注の詳細', firstDet, '/phorbs/pptrw040s/0'); }
     finish(got ? got + '件を取り込みました。15分以内に、司会者あての資料送付の下書きができます。' + (fail ? '（' + fail + '件は送れませんでした）' : '')
       : fail ? fail + '件を送れませんでした。少しおいて、もう一度押してください。' : '新しい資料はありませんでした。', !got && !!fail);
   }
