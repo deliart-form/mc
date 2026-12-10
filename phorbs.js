@@ -73,15 +73,15 @@
   function toB64(blob) { return new Promise(function (ok, ng) { var r = new FileReader(); r.onload = function () { ok(String(r.result).replace(/^data:[^,]*,/, '')); }; r.onerror = ng; r.readAsDataURL(blob); }); }
 
   /* 受注が1件も読めなかったときに、画面の作り（項目名・見出し・リンクの形）だけを控える。両家名など中身は入れない */
-  function pathOf(u) { try { var x = new URL(u, location.href); return x.pathname.replace(/\/\d+(?=\/|$)/g, '/N').replace(/\d{5,}/g, 'N') + (x.search ? '?' + Array.from(new URLSearchParams(x.search).keys()).join('&') : ''); } catch (e) { return ''; } }
+  function pathOf(u) { try { var x = new URL(u, location.href); return x.pathname.replace(/\/\d+(?=\/|$)/g, '/N').replace(/\d{5,}/g, 'N') + (x.search ? '（項目名：' + Array.from(new URLSearchParams(x.search).keys()).join('・') + '）' : ''); } catch (e) { return ''; } }
   function shape(label, doc, url) {
     diag.push('【' + label + '】' + pathOf(url || '') + '　題：' + nfkc(doc.title).slice(0, 30) + '　文字数：' + (doc.body ? doc.body.textContent.length : 0));
     Array.prototype.forEach.call(doc.forms, function (f, i) {
       var names = Array.prototype.map.call(f.elements, function (e) {
         if (!e.name) return '';
         var t = e.tagName === 'SELECT' ? 'select' + e.options.length : (e.type || e.tagName).toLowerCase();
-        var opt = e.tagName === 'SELECT' && /depart|store|shop|status|kind|type/i.test(e.name) && e.options.length <= 12 ? '[' + Array.prototype.map.call(e.options, function (o) { return o.value + '=' + nfkc(o.textContent).slice(0, 10); }).join('|') + ']' : '';
-        return e.name + ':' + t + opt;
+        var opt = e.tagName === 'SELECT' && /depart|store|shop|status|kind|type/i.test(e.name) && e.options.length <= 12 ? '〔' + Array.prototype.map.call(e.options, function (o) { return (o.value || '空') + '（' + nfkc(o.textContent).slice(0, 10) + '）'; }).join('・') + '〕' : '';
+        return e.name + '（' + t + '）' + opt;
       }).filter(Boolean);
       diag.push('　フォーム' + (i + 1) + '：' + (f.getAttribute('method') || 'get') + ' ' + pathOf(f.getAttribute('action') || '') + '　項目 ' + names.length + '個：' + names.slice(0, 45).join('、'));
     });
