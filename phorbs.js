@@ -66,9 +66,8 @@
     });
     return out;
   }
-  /* 受注一覧の画面でなければ、見えない枠の中に受注一覧を開いて、その画面から検索する */
+  /* 見えない枠の中に受注一覧の画面を開いて、その画面から検索する */
   function searchWindow() {
-    if (/\/phorbs\/pptrw020s\/?$/.test(location.pathname)) return Promise.resolve(window);
     return new Promise(function (ok, ng) {
       var old = document.getElementById('mc-ph-frame'); if (old) old.remove();
       var f = document.createElement('iframe'); f.id = 'mc-ph-frame'; f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
@@ -76,6 +75,28 @@
       var t = setTimeout(function () { ng(new Error('Phorbs の受注一覧を開けませんでした')); }, 30000);
       f.onload = function () { clearTimeout(t); try { f.contentWindow.document; ok(f.contentWindow); } catch (e) { ng(new Error('Phorbs の受注一覧を開けませんでした')); } };
       f.src = '/phorbs/pptrw020s'; document.body.appendChild(f);
+    });
+  }
+  /* 受注一覧の画面の準備（担当者などの選択肢の読み込み）が終わるまで待つ。最長10秒 */
+  function settle(win) {
+    return new Promise(function (ok) {
+      var last = -1, same = 0, n = 0;
+      var iv = setInterval(function () {
+        var d = win.document, c = d.querySelectorAll('select option').length, busy = d.readyState !== 'complete' || (win.jQuery && win.jQuery.active > 0);
+        if (c === last && !busy) same++; else same = 0; last = c;
+        if ((same >= 5 && n >= 5) || ++n > 33) { clearInterval(iv); ok(c); }
+      }, 300);
+    });
+  }
+  /* 画面の検索ボタンを押して検索する（人が操作するのと同じ送り方）。結果の画面を返す */
+  function submitInFrame(win, form, from, to) {
+    return new Promise(function (ok, ng) {
+      var fr = win.frameElement, set = function (n, v) { var e = form.querySelector('[name="' + n + '"]'); if (e) e.value = v; };
+      set('enforcement_date_from', from); set('enforcement_date_to', to);
+      var t = setTimeout(function () { ng(new Error('Phorbs の検索結果を開けませんでした')); }, 40000);
+      fr.onload = function () { clearTimeout(t); ok(fr.contentWindow.document); };
+      var b = form.querySelector('#search-action-button') || Array.prototype.filter.call(form.querySelectorAll('input[type="submit"], button[type="submit"]'), function (x) { return nfkc(x.value || x.textContent) === '検索'; })[0];
+      if (b) b.click(); else form.submit();
     });
   }
   /* 一覧のページ送り（?page=2 など）を番号ごとに集める */
@@ -136,13 +157,21 @@
     var venues = new RegExp(plan.venues, 'i');
     bar(.08); st('Phorbs の受注を探しています…');
     W = await searchWindow();
+    var opts = await settle(W);
     var top = W.document, topUrl = W.location.href;
     if (loggedOut(top)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
     var form = Array.prototype.filter.call(top.forms, function (f) { return /pptrw020s/.test(f.getAttribute('action') || '') || f.querySelector('[name="enforcement_date_from"]'); })[0];
     if (!form) { shape('いまの画面', document, location.href); shape('受注の検索画面', top, topUrl); return finish('Phorbs の受注の検索画面が見つかりませんでした。', true); }
     var act = new URL(form.getAttribute('action') || '/phorbs/pptrw020s/search', location.href).href, orders = [], firstRes = null, firstUrl = '';
     for (var attempt = 0; attempt < 2 && !orders.length; attempt++) {
-      var res = parse(await W.fetch(act, { method: 'POST', credentials: 'include', body: searchBody(form, plan.from, plan.to, attempt === 1) }).then(function (r) { lastUrl = r.url; diag.push('検索の応答：' + r.status + (r.redirected ? '（転送あり）' : '')); return r.text(); }));
+      var res;
+      if (attempt === 0) {
+        var sb = searchBody(form, plan.from, plan.to, false);
+        res = parse(await W.fetch(act, { method: 'POST', credentials: 'include', body: sb }).then(function (r) { lastUrl = r.url; diag.push('検索の応答：' + r.status + (r.redirected ? '（転送あり）' : '') + '　送った項目 ' + Array.from(sb.keys()).length + '個・選択肢 ' + opts + '個'); return r.text(); }));
+      } else {
+        res = await submitInFrame(W, form, plan.from, plan.to); lastUrl = W.location.href;
+        diag.push('画面の検索ボタンで検索し直し：題 ' + nfkc(res.title).slice(0, 30));
+      }
       if (!firstRes) { firstRes = res; firstUrl = lastUrl; }
       if (loggedOut(res)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
       var pg = 0, pages = {}, went = { 1: 1 };
