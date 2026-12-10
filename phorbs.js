@@ -7,6 +7,7 @@
   var API = 'https://script.google.com/macros/s/AKfycbyiACh4gsJmPKVPcUcoQzSHxm6DJ7JIDmunf00mj4zVeuMu5NyEVpvp_UM4GOBVnEe3tg/exec';
   var me = document.currentScript || Array.prototype.slice.call(document.scripts).filter(function (s) { return /\/phorbs\.js/.test(s.src); }).pop();
   var TOKEN = ((me && me.src || '').match(/#t=([A-Za-z0-9]+)/) || [])[1] || '';
+  var MAX = +(((me && me.src || '').match(/[#&]n=(\d+)/) || [])[1] || 0);   // 試すときだけ：受注を何件までにするか（ふだんは付けない）
   if (window.__mcPhorbsRunning) return; window.__mcPhorbsRunning = true;
 
   /* ---- 画面の右上に出す小さなパネル ---- */
@@ -146,6 +147,27 @@
     if (al.length) diag.push('　表示：' + al.slice(0, 3).join('／'));
   }
 
+  /* 受注情報の画面を、見えない枠の中に実際に表示する。資料の一覧は、画面を開いたあとに Phorbs が組み立てるため、文面を読むだけでは出てこない */
+  var detFrame = null;
+  function showDetail(id) {
+    return new Promise(function (ok, ng) {
+      if (!detFrame) {
+        detFrame = document.createElement('iframe'); detFrame.setAttribute('aria-hidden', 'true'); detFrame.tabIndex = -1;
+        detFrame.style.cssText = 'position:fixed;left:-9999px;top:0;width:1300px;height:900px;border:0;visibility:hidden';
+        document.body.appendChild(detFrame);
+      }
+      var t = setTimeout(function () { ng(new Error('Phorbs の受注情報を開けませんでした')); }, 40000);
+      detFrame.onload = function () { clearTimeout(t); settle(detFrame.contentWindow).then(function () { setTimeout(function () { ok(detFrame.contentWindow); }, 500); }); };
+      detFrame.src = '/phorbs/pptrw040s/' + id;
+    });
+  }
+  /* 会場が付けた資料のリンクだけを拾う（こちらから付ける添付の枠や、ファイル名のないリンクは除く） */
+  function fileLinks(doc) {
+    var pick = function (sel) { return Array.prototype.filter.call(doc.querySelectorAll(sel), function (a) { return a.getAttribute('href'); }); };
+    var a = pick('.js-file-list a[href*="showImage"], a.append-file[href*="showImage"]');
+    if (a.length) return a;
+    return pick('a[href*="showImage"]').filter(function (x) { var fn = ''; try { fn = new URL(x.href).searchParams.get('filename') || ''; } catch (e) { fn = ''; } return nfkc(x.textContent) && /\.[A-Za-z0-9]{2,5}$/.test(fn); });
+  }
   /* 一時的な確認：受注情報の画面を実際に表示して、資料がどこにどう出ているか（形だけ）を控える。両家名・ファイル名などの中身は入れない */
   function openFrame(url) {
     return new Promise(function (ok, ng) {
@@ -255,13 +277,18 @@
     if (!hits.length) return finish('一致する受注はありませんでした。');
     var got = 0, dup = 0, fail = 0, att = 0, why = {}, firstDet = null, firstAtt = '', stage = '';
     var note = function (k) { k = String(k).slice(0, 90); why[k] = (why[k] || 0) + 1; };
+    hits.sort(function (a, b) { return a.c.date < b.c.date ? -1 : a.c.date > b.c.date ? 1 : 0; });   // 施行日の近い順
+    var t0 = Date.now(), rest = 0;
+    if (MAX && hits.length > MAX) { rest = hits.length - MAX; hits = hits.slice(0, MAX); }
     for (var i = 0; i < hits.length; i++) {
+      if (Date.now() - t0 > 6 * 60 * 1000) { rest += hits.length - i; break; }   // 1回は6分まで。続きは次の回に（取り込み済みは飛ばすので、重複しない）
       var h = hits[i]; bar(.2 + .8 * i / hits.length); st('資料を確かめています（' + (i + 1) + '／' + hits.length + '）…');
-      var det = parse(await get('/phorbs/pptrw040s/' + h.o.id)); if (!firstDet) firstDet = det;
-      var links = Array.prototype.filter.call(det.querySelectorAll('a[href*="showImage"]'), function (a) { return a.getAttribute('href'); });
+      var dw = await showDetail(h.o.id), det = dw.document; if (!firstDet) firstDet = det;
+      if (loggedOut(det)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
+      var links = fileLinks(det);
       var uniq = {}; att += links.length;
       for (var j = 0; j < links.length; j++) {
-        var a = links[j], href = new URL(a.getAttribute('href'), location.origin + '/phorbs/pptrw040s/').href;
+        var a = links[j], href = a.href;
         var fid = (href.match(/[?&]id=(\d+)/) || [])[1] || String(j);
         var name = (a.textContent || '').trim() || decodeURIComponent((href.match(/filename=([^&]+)/) || [])[1] || '資料');
         var key = 'PH:' + h.o.id + ':' + fid + ':' + name;
@@ -270,7 +297,7 @@
         if (seen[key]) { dup++; continue; }
         try {
           stage = '添付の取得';
-          var blob = await W.fetch(href, { credentials: 'include' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); });
+          var blob = await dw.fetch(href, { credentials: 'include' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); });
           var ext = (name.match(/\.([A-Za-z0-9]{2,5})$/) || [])[1] || ((blob.type.split('/')[1] || '').replace('jpeg', 'jpg').slice(0, 5));
           if (!firstAtt) firstAtt = '添付の形：' + pathOf(href) + '・種類 ' + (blob.type || 'なし') + '・' + blob.size + 'バイト・拡張子 ' + (ext || 'なし');
           stage = '司会手配管理への送信';
@@ -282,7 +309,8 @@
     info += '・添付 ' + att + '件（取り込み済み ' + dup + '件）';
     if (fail || !att) { try { await probeDetail(hits[0].o.id); } catch (e) { diag.push('受注情報の確認で止まりました：' + (e && e.message || e)); } }
     if (fail) { diag.push('送れなかった理由：' + Object.keys(why).map(function (k) { return k + ' ×' + why[k]; }).join('／')); if (firstAtt) diag.push(firstAtt); if (firstDet) shape('受注の詳細', firstDet, '/phorbs/pptrw040s/0'); }
-    finish(got ? got + '件を取り込みました。15分以内に、司会者あての資料送付の下書きができます。' + (fail ? '（' + fail + '件は送れませんでした）' : '')
+    if (rest) info += '・次の回に回した受注 ' + rest + '件';
+    finish(got ? got + '件を取り込みました。15分以内に、司会者あての資料送付の下書きができます。' + (fail ? '（' + fail + '件は送れませんでした）' : '') + (rest ? '（続きは次の回に取り込みます）' : '')
       : fail ? fail + '件を送れませんでした。少しおいて、もう一度押してください。' : '新しい資料はありませんでした。', !got && !!fail);
   }
   run().catch(function (e) { finish('止まりました：' + (e && e.message || e) + '。もう一度押してください。', true); });
