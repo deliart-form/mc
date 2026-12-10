@@ -223,7 +223,7 @@
     var got = 0, dup = 0, fail = 0, att = 0, why = {}, firstDet = null, firstAtt = '', stage = '';
     var note = function (k) { k = String(k).slice(0, 90); why[k] = (why[k] || 0) + 1; };
     hits.sort(function (a, b) { return a.c.date < b.c.date ? -1 : a.c.date > b.c.date ? 1 : 0; });   // 施行日の近い順
-    var t0 = Date.now(), rest = 0, later = 0;
+    var t0 = Date.now(), rest = 0, later = 0, busy = false;
     /* 自動実行は1時間ごとなので、毎回全部は開かない：施行日が3週間以内の受注は毎回、それより先は朝（9時まで）の回だけ確かめる */
     if (AUTO && (new Date().getUTCHours() + 9) % 24 >= 9) {
       var d0 = plan.from.split('/'), lim = new Date(Date.UTC(+d0[0], +d0[1] - 1, +d0[2]) + 22 * 86400000);
@@ -232,7 +232,7 @@
     }
     if (MAX && hits.length > MAX) { rest = hits.length - MAX; hits = hits.slice(0, MAX); }
     for (var i = 0; i < hits.length; i++) {
-      if (Date.now() - t0 > 6 * 60 * 1000) { rest += hits.length - i; break; }   // 1回は6分まで。続きは次の回に（取り込み済みは飛ばすので、重複しない）
+      if (busy || Date.now() - t0 > 5 * 60 * 1000) { rest += hits.length - i; break; }   // 1回は5分まで。続きは次の回に（取り込み済みは飛ばすので、重複しない）
       var h = hits[i]; bar(.2 + .8 * i / hits.length); st('資料を確かめています（' + (i + 1) + '／' + hits.length + '）…');
       var dw = await showDetail(h.o.id), det = dw.document; if (!firstDet) firstDet = det;
       if (loggedOut(det)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
@@ -252,15 +252,21 @@
           var ext = (name.match(/\.([A-Za-z0-9]{2,5})$/) || [])[1] || ((blob.type.split('/')[1] || '').replace('jpeg', 'jpg').slice(0, 5));
           if (!firstAtt) firstAtt = '添付の形：' + pathOf(href) + '・種類 ' + (blob.type || 'なし') + '・' + blob.size + 'バイト・拡張子 ' + (ext || 'なし');
           stage = '司会手配管理への送信';
-          var r = await fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ kind: 'phdoc', t: TOKEN, caseId: h.c.id, key: key, title: name.replace(/\.[A-Za-z0-9]{2,5}$/, ''), ext: ext, mime: blob.type || 'application/octet-stream', b64: await toB64(blob) }) }).then(function (x) { return x.json(); });
+          var payload = JSON.stringify({ kind: 'phdoc', t: TOKEN, caseId: h.c.id, key: key, title: name.replace(/\.[A-Za-z0-9]{2,5}$/, ''), ext: ext, mime: blob.type || 'application/octet-stream', b64: await toB64(blob) });
+          var send = function () { return fetch(API, { method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: payload }).then(function (x) { return x.json(); }); };
+          var r = await send();
+          if (!r.ok && /実行中/.test(r.error || '')) { await new Promise(function (w) { setTimeout(w, 15000); }); r = await send(); }   // 司会手配管理が同期の最中なら、少し待ってもう一度
+          if (!r.ok && /実行中/.test(r.error || '')) { busy = true; break; }   // まだ同期中なら、今回はここまで（次の回に続きから取り込む）
           if (r.ok) { if (r.dup) dup++; else { got++; seen[key] = 1; line(h.c.date + '　' + name, true); } } else { fail++; note('司会手配管理の返事：' + (r.error || '理由なし')); line('送れませんでした：' + name + '（' + (r.error || '') + '）'); }
         } catch (e) { fail++; note(stage + '：' + (e && e.message || e)); line('送れませんでした：' + name); }
       }
     }
     info += '・添付 ' + att + '件（取り込み済み ' + dup + '件）';
     if (fail) { diag.push('送れなかった理由：' + Object.keys(why).map(function (k) { return k + ' ×' + why[k]; }).join('／')); if (firstAtt) diag.push(firstAtt); if (firstDet) shape('受注の詳細', firstDet, '/phorbs/pptrw040s/0'); }
-    if (rest) info += '・次の回に回した受注 ' + rest + '件';
+    if (busy && !rest) rest = 1;
+    if (rest) info += '・次の回に回した受注 ' + rest + '件' + (busy ? '（司会手配管理が同期中のため）' : '');
     if (later) info += '・朝の回で確かめる先の受注 ' + later + '件';
+    if (busy && !got && !fail) return finish('司会手配管理が同期の最中でした。続きは次の回に取り込みます。');
     finish(got ? got + '件を取り込みました。15分以内に、司会者あての資料送付の下書きができます。' + (fail ? '（' + fail + '件は送れませんでした）' : '') + (rest ? '（続きは次の回に取り込みます）' : '')
       : fail ? fail + '件を送れませんでした。少しおいて、もう一度押してください。' : '新しい資料はありませんでした。', !got && !!fail);
   }
