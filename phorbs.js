@@ -4,7 +4,7 @@
  *  ・合言葉はブックマークの中（このファイルの URL の # の後ろ）にだけあり、このファイルには入れない */
 (function () {
   'use strict';
-  var API = 'https://script.google.com/macros/s/AKfycbyiACh4gsJmPKVPcUcoQzSHxm6DJ7JIDmunf00mj4zVeuMu5NyEVpvp_UM4GOBVnEe3tg/exec';
+  var API = 'https://script.google.com/macros/s/AKfycbwPBIQGxn8yACfkXLTDh7hZtOA_LFAo5W_xuBpKEZWiahHZsbvogLDTkRuP1i0bEuoHMg/exec';
   var me = document.currentScript || Array.prototype.slice.call(document.scripts).filter(function (s) { return /\/phorbs\.js/.test(s.src); }).pop();
   var TOKEN = ((me && me.src || '').match(/#t=([A-Za-z0-9]+)/) || [])[1] || '';
   var MAX = +(((me && me.src || '').match(/[#&]n=(\d+)/) || [])[1] || 0);   // 試すときだけ：受注を何件までにするか（ふだんは付けない）
