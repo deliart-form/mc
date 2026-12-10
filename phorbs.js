@@ -146,6 +146,63 @@
     if (al.length) diag.push('　表示：' + al.slice(0, 3).join('／'));
   }
 
+  /* 一時的な確認：受注情報の画面を実際に表示して、資料がどこにどう出ているか（形だけ）を控える。両家名・ファイル名などの中身は入れない */
+  function openFrame(url) {
+    return new Promise(function (ok, ng) {
+      var f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
+      f.style.cssText = 'position:fixed;left:-9999px;top:0;width:1300px;height:900px;border:0;visibility:hidden';
+      var t = setTimeout(function () { ng(new Error('画面を開けませんでした')); }, 40000);
+      f.onload = function () { clearTimeout(t); ok(f); };
+      f.src = url; document.body.appendChild(f);
+    });
+  }
+  async function probeDetail(id) {
+    var say = function (t) { diag.push(String(t)); };
+    var cut = function (arr, head) { for (var i = 0; i < arr.length; i += 12) say(head + (i ? '（続き）' : '') + '：' + arr.slice(i, i + 12).join('、')); };
+    var f = await openFrame('/phorbs/pptrw040s/' + id), w = f.contentWindow; await settle(w);
+    await new Promise(function (r) { setTimeout(r, 2500); });
+    var d = w.document, q = function (sel) { return Array.prototype.slice.call(d.querySelectorAll(sel)); };
+    var vis = function (e) { return e.offsetParent ? '表示' : '非表示'; };
+    var tagOf = function (e) { return e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '') : ''; };
+    say('【表示した受注情報】題：' + nfkc(d.title).slice(0, 30) + '　base ' + (d.querySelector('base') ? 'あり' : 'なし') + '　iframe ' + q('iframe, embed, object').length + '個');
+    var imgs = q('a[href*="showImage"], a[onclick*="showImage"], [src*="showImage"]');
+    say('資料リンク（showImage）：' + imgs.length + '個');
+    imgs.slice(0, 6).forEach(function (a, i) {
+      var raw = a.getAttribute('href') || a.getAttribute('src') || '', fn = '';
+      try { fn = new URL(a.href || a.src, d.baseURI).searchParams.get('filename') || ''; } catch (e) { fn = ''; }
+      var head = /^https?:/.test(raw) ? '完全なURL' : raw.charAt(0) === '/' ? '/から' : raw.slice(0, 3) === '../' ? '../から' : '相対';
+      say('　' + (i + 1) + '）' + tagOf(a) + '・書き方 ' + head + '・行き先 ' + pathOf(a.href || a.src || raw) + '・filename の長さ ' + fn.length + '・拡張子 ' + ((fn.match(/\.([A-Za-z0-9]{2,5})$/) || [])[1] || 'なし') + '・/ を含む ' + (/\//.test(fn) ? 'はい' : 'いいえ') + '・文字の長さ ' + nfkc(a.textContent).length + '・' + vis(a) + (a.getAttribute('onclick') ? '・onclickあり' : '') + (a.getAttribute('target') ? '・target ' + a.getAttribute('target') : '') + '・親 ' + tagOf(a.parentElement) + ' ＜ ' + tagOf(a.parentElement && a.parentElement.parentElement));
+    });
+    var fl = q('[id*="file" i], [class*="file" i], [name*="file" i], [id*="append" i], [name*="append" i], [id*="attach" i], [class*="attach" i], [id*="upload" i], [class*="upload" i], [id*="document" i], [class*="document" i]');
+    cut(fl.slice(0, 36).map(function (e) { return tagOf(e) + (e.name ? '[' + e.name + ']' : '') + (e.type ? '（' + e.type + '）' : '') + '・値 ' + String(e.value == null ? '' : e.value).length + '字・子 ' + e.children.length + '・' + vis(e); }), 'file／append などを含む部品 ' + fl.length + '個');
+    var lab = {}, words = /添付|ファイル|資料|書類|ダウンロード|進行|席次|共有|アップロード|PDF/i;
+    q('th, label, legend, h1, h2, h3, h4, h5, dt, button, a.btn, li > a, .title, span, div').forEach(function (e) { if (e.children.length) return; var t = nfkc(e.textContent); if (t && t.length <= 16 && words.test(t)) lab[e.tagName.toLowerCase() + '「' + t + '」' + (e.offsetParent ? '' : '（非表示）')] = 1; });
+    cut(Object.keys(lab).slice(0, 36), '画面の見出し・ボタン（添付・資料など）');
+    var nav = {}; q('a[href]').forEach(function (a) { var h = a.getAttribute('href'); if (/^#|^javascript:/i.test(h)) return; var k = pathOf(a.href); if (/\/phorbs\/p[a-z]+w\d+s\/N/.test(k)) nav[k + '「' + nfkc(a.textContent).slice(0, 10) + '」'] = 1; });
+    cut(Object.keys(nav).slice(0, 24), '受注ごとの別画面へのリンク');
+    var oc = {}; q('[onclick]').forEach(function (e) { var m = String(e.getAttribute('onclick')).match(/^\s*([A-Za-z_$][\w$.]*)\s*\(/); var k = (m ? m[1] : 'その他') + '（' + e.tagName.toLowerCase() + '「' + nfkc(e.textContent || e.value).slice(0, 8) + '」）'; oc[k] = (oc[k] || 0) + 1; });
+    cut(Object.keys(oc).slice(0, 24), 'onclick のある部品');
+    var res = {}; (w.performance.getEntriesByType('resource') || []).forEach(function (r) { if (!/xmlhttprequest|fetch|iframe/.test(r.initiatorType)) return; var k = r.initiatorType + ' ' + pathOf(r.name); res[k] = (res[k] || 0) + 1; });
+    cut(Object.keys(res).slice(0, 24).map(function (k) { return k + ' ×' + res[k]; }), '表示のあとに画面が読み込んだもの');
+    var inl = q('script:not([src])').map(function (x) { return x.textContent; }).join('\n');
+    var paths = {}; (inl.match(/["'](\/?phorbs\/[A-Za-z0-9_\/\-]+)/g) || []).forEach(function (x) { paths[x.slice(1).replace(/\/\d+(?=\/|$)/g, '/N').replace(/\d{5,}/g, 'N')] = 1; });
+    say('画面内の処理に出てくる行き先：' + Object.keys(paths).slice(0, 30).join('、') + '　／ showImage ' + (inl.split('showImage').length - 1) + '回・append_file ' + (inl.split('append_file').length - 1) + '回');
+    var ext = q('script[src]').map(function (x) { return (x.getAttribute('src') || '').split('?')[0].split('/').pop(); }).filter(function (n) { return /^P[A-Z]{3,5}\d+|file|upload|attach/i.test(n); });
+    say('この画面用のスクリプト：' + ext.slice(0, 12).join('、'));
+    var good = imgs.filter(function (a) { try { return (new URL(a.href || a.src, d.baseURI).searchParams.get('filename') || '').length > 0; } catch (e) { return false; } })[0];
+    if (good) { var r = await w.fetch(good.href || good.src, { credentials: 'include' }); var b = await r.blob(); say('資料リンクを1つ開いた結果：' + r.status + '・種類 ' + (b.type || 'なし') + '・' + b.size + 'バイト'); }
+    var subs = {}; q('a[href]').forEach(function (a) { var m = a.href.match(/\/phorbs\/(p[a-z]+w\d+s)\/\d+$/); if (m && m[1] !== 'pptrw040s') subs[m[1]] = a.href; });
+    var ks = Object.keys(subs).slice(0, 4);
+    for (var i = 0; i < ks.length; i++) {
+      try {
+        var hr = await w.fetch(subs[ks[i]], { credentials: 'include' }), ht = await hr.text(), sd = parse(ht), sl = {};
+        Array.prototype.forEach.call(sd.querySelectorAll('th, label, legend, h1, h2, h3, h4, dt'), function (e) { var t = nfkc(e.textContent); if (t && t.length <= 14) sl[t] = 1; });
+        say('別画面 ' + ks[i] + '：' + hr.status + '・題 ' + nfkc(sd.title).slice(0, 30) + '・showImage ' + sd.querySelectorAll('a[href*="showImage"]').length + '個・見出し ' + Object.keys(sl).slice(0, 40).join('、'));
+      } catch (e) { say('別画面 ' + ks[i] + '：開けません'); }
+    }
+    f.remove();
+  }
+
   async function run() {
     if (!/phorbs\.com$/.test(location.hostname)) return finish('Phorbs の画面を開いてから押してください。', true);
     if (!TOKEN) return finish('ボタンの中身が足りません。司会手配管理の設定から、ボタンを入れ直してください。', true);
@@ -208,6 +265,7 @@
         var fid = (href.match(/[?&]id=(\d+)/) || [])[1] || String(j);
         var name = (a.textContent || '').trim() || decodeURIComponent((href.match(/filename=([^&]+)/) || [])[1] || '資料');
         var key = 'PH:' + h.o.id + ':' + fid + ':' + name;
+        if (/[?&]filename=(&|$)/.test(href)) { att--; continue; }   // ファイル名が空のリンクは、資料がないときの空の枠
         if (uniq[key]) continue; uniq[key] = 1;
         if (seen[key]) { dup++; continue; }
         try {
@@ -222,6 +280,7 @@
       }
     }
     info += '・添付 ' + att + '件（取り込み済み ' + dup + '件）';
+    if (fail || !att) { try { await probeDetail(hits[0].o.id); } catch (e) { diag.push('受注情報の確認で止まりました：' + (e && e.message || e)); } }
     if (fail) { diag.push('送れなかった理由：' + Object.keys(why).map(function (k) { return k + ' ×' + why[k]; }).join('／')); if (firstAtt) diag.push(firstAtt); if (firstDet) shape('受注の詳細', firstDet, '/phorbs/pptrw040s/0'); }
     finish(got ? got + '件を取り込みました。15分以内に、司会者あての資料送付の下書きができます。' + (fail ? '（' + fail + '件は送れませんでした）' : '')
       : fail ? fail + '件を送れませんでした。少しおいて、もう一度押してください。' : '新しい資料はありませんでした。', !got && !!fail);
