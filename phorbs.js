@@ -18,16 +18,17 @@
     + '<div style="margin-top:10px;height:4px;border-radius:2px;background:rgba(118,118,128,.16);overflow:hidden"><div id="mc-ph-bar" style="height:100%;width:4%;background:#0071E3;border-radius:2px;transition:width .3s"></div></div>'
     + '<div id="mc-ph-list" style="margin-top:10px;max-height:220px;overflow:auto;font-size:12.5px;color:#63636A"></div>';
   document.body.appendChild(box);
-  var done = false, info = '';
+  var done = false, info = '', diag = [];
   document.getElementById('mc-ph-x').onclick = function () { box.remove(); window.__mcPhorbsRunning = false; };
   function st(t) { document.getElementById('mc-ph-st').textContent = t; }
   function bar(r) { document.getElementById('mc-ph-bar').style.width = Math.max(4, Math.min(100, Math.round(r * 100))) + '%'; }
   function line(t, strong) { var d = document.createElement('div'); d.style.cssText = 'padding:3px 0;border-top:1px solid rgba(60,60,67,.1)' + (strong ? ';color:#1D1D1F' : ''); d.textContent = t; document.getElementById('mc-ph-list').appendChild(d); }
-  function finish(t, bad) { done = true; st(t); document.getElementById('mc-ph-st').style.color = bad ? '#C8001E' : '#067A3A'; document.getElementById('mc-ph-st').style.fontWeight = '600'; bar(1); document.getElementById('mc-ph-bar').style.background = bad ? '#C8001E' : '#048039'; window.__mcPhorbsRunning = false; window.__mcPh = { done: true, ok: !bad, msg: t, info: info }; }   // 自動実行（GitHub）が結果を読むための印
+  function finish(t, bad) { done = true; st(t); document.getElementById('mc-ph-st').style.color = bad ? '#C8001E' : '#067A3A'; document.getElementById('mc-ph-st').style.fontWeight = '600'; bar(1); document.getElementById('mc-ph-bar').style.background = bad ? '#C8001E' : '#048039'; window.__mcPhorbsRunning = false; window.__mcPh = { done: true, ok: !bad, msg: t, info: info, diag: diag }; }   // 自動実行（GitHub）が結果を読むための印
 
   var nfkc = function (s) { return String(s || '').normalize('NFKC').replace(/\s+/g, ''); };
   var parse = function (html) { return new DOMParser().parseFromString(html, 'text/html'); };
-  var get = function (u) { return fetch(u, { credentials: 'include', cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('Phorbs ' + r.status); return r.text(); }); };
+  var lastUrl = '';
+  var get = function (u) { return fetch(u, { credentials: 'include', cache: 'no-store' }).then(function (r) { lastUrl = r.url; if (!r.ok) throw new Error('Phorbs ' + r.status); return r.text(); }); };
   var loggedOut = function (doc) { return !!doc.querySelector('input[name="Pcomw010s[password]"]'); };
   var ymd = function (s) { var m = String(s || '').match(/(20\d\d)[\/\-年.](\d{1,2})[\/\-月.](\d{1,2})/); return m ? m[1] + '/' + ('0' + m[2]).slice(-2) + '/' + ('0' + m[3]).slice(-2) : ''; };
 
@@ -71,6 +72,38 @@
   }
   function toB64(blob) { return new Promise(function (ok, ng) { var r = new FileReader(); r.onload = function () { ok(String(r.result).replace(/^data:[^,]*,/, '')); }; r.onerror = ng; r.readAsDataURL(blob); }); }
 
+  /* 受注が1件も読めなかったときに、画面の作り（項目名・見出し・リンクの形）だけを控える。両家名など中身は入れない */
+  function pathOf(u) { try { var x = new URL(u, location.href); return x.pathname.replace(/\/\d+(?=\/|$)/g, '/N').replace(/\d{5,}/g, 'N') + (x.search ? '?' + Array.from(new URLSearchParams(x.search).keys()).join('&') : ''); } catch (e) { return ''; } }
+  function shape(label, doc, url) {
+    diag.push('【' + label + '】' + pathOf(url || '') + '　題：' + nfkc(doc.title).slice(0, 30) + '　文字数：' + (doc.body ? doc.body.textContent.length : 0));
+    Array.prototype.forEach.call(doc.forms, function (f, i) {
+      var names = Array.prototype.map.call(f.elements, function (e) {
+        if (!e.name) return '';
+        var t = e.tagName === 'SELECT' ? 'select' + e.options.length : (e.type || e.tagName).toLowerCase();
+        var opt = e.tagName === 'SELECT' && /depart|store|shop|status|kind|type/i.test(e.name) && e.options.length <= 12 ? '[' + Array.prototype.map.call(e.options, function (o) { return o.value + '=' + nfkc(o.textContent).slice(0, 10); }).join('|') + ']' : '';
+        return e.name + ':' + t + opt;
+      }).filter(Boolean);
+      diag.push('　フォーム' + (i + 1) + '：' + (f.getAttribute('method') || 'get') + ' ' + pathOf(f.getAttribute('action') || '') + '　項目 ' + names.length + '個：' + names.slice(0, 45).join('、'));
+    });
+    Array.prototype.forEach.call(doc.querySelectorAll('table'), function (tb, i) {
+      if (i > 5) return;
+      var heads = Array.prototype.map.call(tb.querySelectorAll('tr:first-child th, thead th'), function (th) { return nfkc(th.textContent).slice(0, 12); });
+      var tr = tb.querySelectorAll('tr'), row = Array.prototype.filter.call(tr, function (r) { return r.querySelectorAll('td').length; })[0];
+      var cells = row ? Array.prototype.map.call(row.querySelectorAll('td'), function (td) { var t = nfkc(td.textContent), a = td.querySelector('a[href]'); return (ymd(t) ? '日付' : /^\d+$/.test(t) ? '数字' : t ? '文字' + t.length : '空') + (a ? '→' + pathOf(a.getAttribute('href')) : ''); }) : [];
+      diag.push('　表' + (i + 1) + '：' + tr.length + '行　見出し：' + heads.slice(0, 20).join('、') + (cells.length ? '　1行目の形：' + cells.slice(0, 20).join('、') : ''));
+    });
+    var cnt = {};
+    Array.prototype.forEach.call(doc.querySelectorAll('a[href]'), function (a) { var h = a.getAttribute('href'); if (/^#|^javascript:/i.test(h)) return; var k = pathOf(h); if (/phorbs/.test(k)) cnt[k] = (cnt[k] || 0) + 1; });
+    var ks = Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a]; }).slice(0, 25);
+    if (ks.length) diag.push('　リンク：' + ks.map(function (k) { return k + '×' + cnt[k]; }).join('、'));
+    var inl = Array.prototype.map.call(doc.querySelectorAll('script:not([src])'), function (x) { return x.textContent; }).join('\n');
+    var paths = {}; (inl.match(/["'](\/?phorbs\/[A-Za-z0-9_\/\-]+)/g) || []).forEach(function (x) { paths[x.slice(1).replace(/\/\d+(?=\/|$)/g, '/N').replace(/\d{5,}/g, 'N')] = 1; });
+    var hint = [/DataTable/.test(inl) ? 'DataTable' : '', /\$\.ajax|\$\.post|\$\.get/.test(inl) ? 'ajax' : '', /fetch\(/.test(inl) ? 'fetch' : ''].filter(Boolean);
+    if (Object.keys(paths).length || hint.length) diag.push('　画面内の処理：' + hint.join('・') + '　' + Object.keys(paths).slice(0, 25).join('、'));
+    var al = Array.prototype.map.call(doc.querySelectorAll('.alert, .error, .errorMessage, .message'), function (x) { return nfkc(x.textContent).slice(0, 60); }).filter(Boolean);
+    if (al.length) diag.push('　表示：' + al.slice(0, 3).join('／'));
+  }
+
   async function run() {
     if (!/phorbs\.com$/.test(location.hostname)) return finish('Phorbs の画面を開いてから押してください。', true);
     if (!TOKEN) return finish('ボタンの中身が足りません。司会手配管理の設定から、ボタンを入れ直してください。', true);
@@ -81,13 +114,14 @@
     var seen = {}; plan.seen.forEach(function (k) { seen[k] = 1; });
     var venues = new RegExp(plan.venues, 'i');
     bar(.08); st('Phorbs の受注を探しています…');
-    var top = parse(await get('/phorbs/pptrw020s'));
+    var top = parse(await get('/phorbs/pptrw020s')), topUrl = lastUrl;
     if (loggedOut(top)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
     var form = Array.prototype.filter.call(top.forms, function (f) { return /pptrw020s/.test(f.getAttribute('action') || '') || f.querySelector('[name="enforcement_date_from"]'); })[0];
-    if (!form) return finish('Phorbs の受注の検索画面が見つかりませんでした。', true);
-    var act = new URL(form.getAttribute('action') || '/phorbs/pptrw020s/search', location.href).href, orders = [];
+    if (!form) { shape('いまの画面', document, location.href); shape('受注の検索画面', top, topUrl); return finish('Phorbs の受注の検索画面が見つかりませんでした。', true); }
+    var act = new URL(form.getAttribute('action') || '/phorbs/pptrw020s/search', location.href).href, orders = [], firstRes = null, firstUrl = '';
     for (var attempt = 0; attempt < 2 && !orders.length; attempt++) {
-      var res = parse(await fetch(act, { method: 'POST', credentials: 'include', body: searchBody(form, plan.from, plan.to, attempt === 1) }).then(function (r) { return r.text(); }));
+      var res = parse(await fetch(act, { method: 'POST', credentials: 'include', body: searchBody(form, plan.from, plan.to, attempt === 1) }).then(function (r) { lastUrl = r.url; diag.push('検索の応答：' + r.status + (r.redirected ? '（転送あり）' : '')); return r.text(); }));
+      if (!firstRes) { firstRes = res; firstUrl = lastUrl; }
       if (loggedOut(res)) return finish('Phorbs のログインが切れています。ログインしてから、もう一度押してください。', true);
       var pg = 0;
       for (;;) {
@@ -96,6 +130,7 @@
         st('Phorbs の受注を探しています…（' + orders.length + '件）'); res = parse(await get(nx));
       }
     }
+    if (!orders.length) { diag.push('期間：' + plan.from + '〜' + plan.to); shape('いまの画面', document, location.href); shape('受注の検索画面', top, topUrl); shape('検索の結果', firstRes, firstUrl); }
     var ours = orders.filter(function (o) { return venues.test(o.store) || !o.store; });
     bar(.2);
     var hits = [];
