@@ -18,12 +18,12 @@
     + '<div style="margin-top:10px;height:4px;border-radius:2px;background:rgba(118,118,128,.16);overflow:hidden"><div id="mc-ph-bar" style="height:100%;width:4%;background:#0071E3;border-radius:2px;transition:width .3s"></div></div>'
     + '<div id="mc-ph-list" style="margin-top:10px;max-height:220px;overflow:auto;font-size:12.5px;color:#63636A"></div>';
   document.body.appendChild(box);
-  var done = false;
+  var done = false, info = '';
   document.getElementById('mc-ph-x').onclick = function () { box.remove(); window.__mcPhorbsRunning = false; };
   function st(t) { document.getElementById('mc-ph-st').textContent = t; }
   function bar(r) { document.getElementById('mc-ph-bar').style.width = Math.max(4, Math.min(100, Math.round(r * 100))) + '%'; }
   function line(t, strong) { var d = document.createElement('div'); d.style.cssText = 'padding:3px 0;border-top:1px solid rgba(60,60,67,.1)' + (strong ? ';color:#1D1D1F' : ''); d.textContent = t; document.getElementById('mc-ph-list').appendChild(d); }
-  function finish(t, bad) { done = true; st(t); document.getElementById('mc-ph-st').style.color = bad ? '#C8001E' : '#067A3A'; document.getElementById('mc-ph-st').style.fontWeight = '600'; bar(1); document.getElementById('mc-ph-bar').style.background = bad ? '#C8001E' : '#048039'; window.__mcPhorbsRunning = false; }
+  function finish(t, bad) { done = true; st(t); document.getElementById('mc-ph-st').style.color = bad ? '#C8001E' : '#067A3A'; document.getElementById('mc-ph-st').style.fontWeight = '600'; bar(1); document.getElementById('mc-ph-bar').style.background = bad ? '#C8001E' : '#048039'; window.__mcPhorbsRunning = false; window.__mcPh = { done: true, ok: !bad, msg: t, info: info }; }   // 自動実行（GitHub）が結果を読むための印
 
   var nfkc = function (s) { return String(s || '').normalize('NFKC').replace(/\s+/g, ''); };
   var parse = function (html) { return new DOMParser().parseFromString(html, 'text/html'); };
@@ -103,6 +103,7 @@
       var o = ours.filter(function (x) { return x.date === c.date && c.sn.every(function (s) { return x.names.indexOf(s) >= 0; }); })[0];
       if (o) hits.push({ c: c, o: o });
     });
+    info = '受注 ' + orders.length + '件（3会場 ' + ours.length + '件）・司会手配管理の案件 ' + plan.targets.length + '件のうち一致 ' + hits.length + '件';
     line('受注 ' + orders.length + '件（3会場 ' + ours.length + '件）・司会手配管理の案件と一致 ' + hits.length + '件');
     if (!hits.length) return finish('一致する受注はありませんでした。');
     var got = 0, dup = 0, fail = 0;
